@@ -5,6 +5,7 @@ import lmdb
 import asyncio
 import argparse
 import threading
+import traceback
 
 from src import tcp
 from src import log
@@ -14,21 +15,30 @@ from src import protocol
 bootstrap:str = "wqfkvi5npuu2vxq7ksacxf2rts7cbohzgossliuoirl6qd7ku72jnead.onion:10413"
 
 
-async def handle_client(conn, addr, Log, loop):
-    Log.write(f"Client connected: {addr}", "INFO")
-    
-    while True:
-        data = await loop.sock_recv(conn, 4096)
-        if not data:
-            break
+async def handle_client(conn: tcp._conn, Log: log.log):
+    try:
+        Log.write(f"Client connected: {conn.addr}", "INFO")
+        conn.settimeout(4)
         
-        print(f"Received: {data}")
-        # await loop.sock_sendall(conn, b"ok")
-    
-    conn.close()
-    Log.write(f"Client disconnected: {addr}", "INFO")
-'''
-def node(ip: str, port: int, Log: log.log) -> None:
+        print(await conn.recv(50000))
+        
+        client = protocol.protocol(conn, maxSizeBuffer=1024**1024)
+        
+        while True:
+            print(await client.recv())
+    except Exception as e:
+        Log.write(traceback.format_exc(), "ERROR")
+    finally:
+        Log.write(f"Client disconnected: {conn.addr}", "INFO")
+
+async def node_async(ip: str, port: int, Log: log.log) -> None:
+    s = tcp.listen((ip, port))
+    print(f"\033[42mThe node is listening: {ip}:{port}\033[0m")
+    while True:
+        client = await s.accept()
+        asyncio.create_task(handle_client(conn=client, Log=Log))
+
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((ip, port))
@@ -43,7 +53,7 @@ def node(ip: str, port: int, Log: log.log) -> None:
 
 def node(ip: str, port: int, Log):
     asyncio.run(node_async(ip, port, Log))
-'''
+
 def main():
     threads = []
     
@@ -70,7 +80,7 @@ def main():
         Log.level(args.log_level)
         
         if not args.test:
-            pass
+            node(ip=args.bind, port=args.port, Log=Log)
             # try:
             #     thread = threading.Thread(target=node, args=(args.host, args.port, Log.title("node")), daemon=True)
             #     thread.start()

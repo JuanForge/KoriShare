@@ -5,6 +5,8 @@ import socket as sock
 from python_socks import ProxyType
 from python_socks.async_.asyncio import Proxy
 
+# sock.socket.settimeout()
+
 class _conn:
     def __init__(self, conn: sock.socket, addr: tuple[str, int] | tuple[str, int, int, int]) -> None:
         self.conn = conn
@@ -17,6 +19,9 @@ class _conn:
     
     async def sendall(self, data: bytes) -> None:
         await self.loop.sock_sendall(self.conn, data)
+    
+    def settimeout(self, value: float | None) -> None:
+        self.conn.settimeout(value)
     
     def close(self) -> None:
         try:
