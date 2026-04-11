@@ -1,4 +1,4 @@
-# 📑 Table des matières
+# 📑 Table of Contents
 
 -  [💻 - installation](#-Installation)
 -  [📷 - Assets](#-Assets)
@@ -22,7 +22,11 @@ pip install -r requirements.txt
 
 # ❓ FAQ
 
-### **1. C’est quoi KoriShare ?**
+### **1. What is KoriShare?**
 
-KoriShare est un système de transfert de fichiers P2P ([peer-to-peer](https://en.wikipedia.org/wiki/Peer-to-peer)).
-Les fichiers ne passent pas par un serveur central : ils sont échangés directement entre machines.
+KoriShare is a ([peer-to-peer](https://en.wikipedia.org/wiki/Peer-to-peer)) (P2P) file‑transfer system.
+Files do not go through a central server—they are exchanged directly between machines.
+
+### **2. Who helps the network and how does it work?**
+
+The network is powered by users who download files. When a user downloads, they receive chunks (small pieces of the file) and redistribute them to other nodes. This reduces the load on the sender, speeds up downloads through multi‑source sharing, and keeps the file available even if the sender disconnects
