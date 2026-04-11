@@ -1,4 +1,5 @@
 import asyncio
+import traceback
 
 import socket as sock
 
@@ -28,10 +29,13 @@ class _conn:
     
     def close(self) -> None:
         try:
-            self.conn.shutdown(sock.SHUT_RDWR)
-        except OSError:
-            pass
-        self.conn.close()
+            try:
+                self.conn.shutdown(sock.SHUT_RDWR)
+            except OSError:
+                pass
+            self.conn.close()
+        except Exception as e:
+            print(traceback.format_exc())
 
 class listen:
     def __init__(self, address: tuple) -> None:

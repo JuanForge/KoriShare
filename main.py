@@ -4,7 +4,6 @@ import time
 import lmdb
 import asyncio
 import argparse
-import threading
 import traceback
 
 from src import tcp
@@ -14,47 +13,97 @@ from src import protocol
 
 bootstrap:str = "wqfkvi5npuu2vxq7ksacxf2rts7cbohzgossliuoirl6qd7ku72jnead.onion:10413"
 
+nodes = []
 
-async def handle_client(conn: tcp._conn, Log: log.log):
+def parse_addr(addr: str) -> tuple[str, int]:
+    try:
+        ip, port = addr.rsplit(":", 1)
+        return ip, int(port)
+    except ValueError:
+        raise ValueError(f"Format invalide: {addr}")
+
+async def testnode(ip, port, Log: log.log, proxy: str|None) -> bool:
+    try:
+        if proxy:
+            sock = tcp.connect(parse_addr(bootstrap), proxy=parse_addr(proxy))
+        else:
+            sock = tcp.connect(parse_addr(bootstrap))
+        sock = await sock.handshake()
+        
+        client = protocol.protocol(sock)
+        await client.send({"type": "get"})
+        if (await client.recv())["status"] == True:
+            return True
+        else:
+            return False
+    except Exception as e:
+        Log.write(traceback.format_exc(), "ERROR")
+        return False
+
+
+
+
+async def handle_client(conn: tcp._conn, Log: log.log, proxy: str|None):
     try:
         Log.write(f"Client connected: {conn.addr}", "INFO")
         conn.settimeout(4)
         
-        print(await conn.recv(50000))
-        
-        client = protocol.protocol(conn, maxSizeBuffer=1024**1024)
+        client = protocol.protocol(conn)
         
         while True:
-            print(await client.recv())
+            data = await client.recv()
+            
+            if data["type"] == "signal-node":
+                conn.close()
+                Log.write(f"New node discovered : {data["public"]}", "DEBUG")
+                print(data["public"])
+                ip, port = parse_addr(data["public"])
+                valid = await testnode(ip, port, Log, proxy)
+            
+            elif data["type"] == "get":
+                await client.send({"status": True})
+            else:
+                break
+        
     except Exception as e:
         Log.write(traceback.format_exc(), "ERROR")
     finally:
         Log.write(f"Client disconnected: {conn.addr}", "INFO")
 
-async def node_async(ip: str, port: int, Log: log.log) -> None:
+async def node(ip: str, port: int, Log: log.log, proxy: str|None) -> None:
     s = tcp.listen((ip, port))
     print(f"\033[42mThe node is listening: {ip}:{port}\033[0m")
     while True:
         client = await s.accept()
-        asyncio.create_task(handle_client(conn=client, Log=Log))
+        asyncio.create_task(handle_client(conn=client, Log=Log, proxy=proxy))
 
 
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind((ip, port))
-        s.listen()
-        Log.write(f"Listen : {ip}:{port}", "INFO")
-        conn, addr = s.accept()
-        user = protocol.protocol(conn)
-        while True:
-            data = user.recv()
-            print(f"Received: {data}")
-            #user.send({"status": True})
+async def discovery(public: str, bootstrap: str, proxy: str|None, no_bootstrap: bool) -> None:
+    if proxy:
+        sock = tcp.connect(parse_addr(bootstrap), proxy=parse_addr(proxy))
+    else:
+        sock = tcp.connect(parse_addr(bootstrap))
+    
+    sock = await sock.handshake()
+    
+    client = protocol.protocol(sock)
+    
+    await client.send({"type": "signal-node", "public": public})
+    sock.close()
 
-def node(ip: str, port: int, Log):
-    asyncio.run(node_async(ip, port, Log))
 
-def main():
+async def app(ip: str, port: int, Log, proxy: str|None, public: str, bootstrap: str, no_bootstrap: bool) -> None:
+    t1 = None
+    
+    t0 = asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy))
+    if not no_bootstrap:
+        t1 = asyncio.create_task(discovery(public=public, bootstrap=bootstrap, proxy=proxy, no_bootstrap=no_bootstrap))
+    
+    await t0
+    if t1:
+        await t1
+
+def main() -> None:
     threads = []
     
     Log = log.log("DEBUG")
@@ -63,7 +112,8 @@ def main():
         
         parser.add_argument("--bind", default="0.0.0.0", help="Node listening address.")
         parser.add_argument("--port", type=int, default=10413, help="Listening port of the node.")
-        parser.add_argument("--bootstrap", default=bootstrap, help="Bootstrap node to join the network.")
+        parser.add_argument("--bootstrap", default=bootstrap, help="Bootstrap node to join the network (e.g. .onion:10413).")
+        parser.add_argument("--no-bootstrap", action="store_true", help="Only for developers.")
         parser.add_argument("--public", help="Public address (IP:port or .onion:port).")
         parser.add_argument("--proxy", help="Proxy URL (e.g. 127.0.0.1:9050)")
         parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"], help="Set logging level.")
@@ -80,7 +130,13 @@ def main():
         Log.level(args.log_level)
         
         if not args.test:
-            node(ip=args.bind, port=args.port, Log=Log)
+            asyncio.run(app(ip=args.bind,
+                            port=args.port,
+                            Log=Log,
+                            proxy=args.proxy,
+                            public=args.public,
+                            bootstrap=args.bootstrap,
+                            no_bootstrap=args.no_bootstrap))
             # try:
             #     thread = threading.Thread(target=node, args=(args.host, args.port, Log.title("node")), daemon=True)
             #     thread.start()
