@@ -1,8 +1,8 @@
 # 📑 Table of Contents
 
-- 💻 [Installation](#installation)
-  - 🪟 [Windows](#windows)
-  - 🐧 [Linux](#linux)
+- 💻 [Installation](#-installation)
+  - 🪟 [Windows](#-windows)
+  - 🐧 [Linux](#-linux)
 -  [📷 - Assets](#-Assets)
 -  [❓ - FAQ](#-FAQ)
 
