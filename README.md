@@ -1,13 +1,28 @@
-# KoriShare
-Send files directly between machines using P2P. No cloud, no limits.
+# 📑 Table des matières
+
+-  [💻 - installation](#-Installation)
+-  [📷 - Assets](#-Assets)
+-  [❓ - FAQ](#-FAQ)
 
 # 💻 Installation
 ```bash
-VERSION="0.0.2-alpha"
-```
-```bash
-git clone --branch "$VERSION" --depth 1 https://github.com/JuanForge/Korixa.git
-cd Korixa
+git clone https://github.com/JuanForge/KoriShare.git
+cd KoriShare
+
+chmod +x ./update.sh
+./update.sh stable
+
 python3 -m venv .venv
 source .venv/bin/activate
+pip install -r requirements.txt
 ```
+
+# 📷 Assets
+![Screenshot](./Assets/start.png)
+
+# ❓ FAQ
+
+### **1. C’est quoi KoriShare ?**
+
+KoriShare est un système de transfert de fichiers P2P ([peer-to-peer](https://en.wikipedia.org/wiki/Peer-to-peer)).
+Les fichiers ne passent pas par un serveur central : ils sont échangés directement entre machines.
