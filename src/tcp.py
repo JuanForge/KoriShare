@@ -11,17 +11,20 @@ class _conn:
     def __init__(self, conn: sock.socket, addr: tuple[str, int] | tuple[str, int, int, int]) -> None:
         self.conn = conn
         self.addr = addr
+        self.timeout = None
         
         self.loop = asyncio.get_running_loop()
     
     async def recv(self, bufsize: int) -> bytes:
-        return await self.loop.sock_recv(self.conn, bufsize)
+        async with asyncio.timeout(self.timeout):
+            return await self.loop.sock_recv(self.conn, bufsize)
     
     async def sendall(self, data: bytes) -> None:
-        await self.loop.sock_sendall(self.conn, data)
+        async with asyncio.timeout(self.timeout):
+            await self.loop.sock_sendall(self.conn, data)
     
-    def settimeout(self, value: float | None) -> None:
-        self.conn.settimeout(value)
+    def settimeout(self, value: float | int | None) -> None:
+        self.timeout = value
     
     def close(self) -> None:
         try:
