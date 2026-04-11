@@ -1,10 +1,26 @@
 # 📑 Table of Contents
 
--  [💻 - installation](#-Installation)
+- 💻 [Installation](#installation)
+  - 🪟 [Windows](#windows)
+  - 🐧 [Linux](#linux)
 -  [📷 - Assets](#-Assets)
 -  [❓ - FAQ](#-FAQ)
 
 # 💻 Installation
+
+## 🪟 Windows
+```bash
+git clone https://github.com/JuanForge/KoriShare.git
+cd KoriShare
+
+update.bat stable
+
+python -m venv .venv
+call .venv\Scripts\activate.bat
+pip install -r requirements.txt
+```
+
+## 🐧 Linux
 ```bash
 git clone https://github.com/JuanForge/KoriShare.git
 cd KoriShare
@@ -16,6 +32,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
 
 # 📷 Assets
 ![Screenshot](./Assets/start.png)
