@@ -118,6 +118,7 @@ def main() -> None:
         parser.add_argument("--proxy", help="Proxy URL (e.g. 127.0.0.1:9050)")
         parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"], help="Set logging level.")
         parser.add_argument("--test", action="store_true", help="Perform a self-test.")
+        parser.add_argument("--reload", action="store_true", help="Enable auto-reload on file changes (development mode only).")
         
         args, unknown = parser.parse_known_args()
         
