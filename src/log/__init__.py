@@ -72,8 +72,8 @@ class log:
         def write(self, log: str, level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]):
             return self._parent.write(log, level, title=self._title)
     
-    def title(self, title: str):
-        return self._TitleProxy(self, title)
+    def title(self, title: str) -> "log":
+        return self._TitleProxy(self, title) # type: ignore
 
 if __name__ == "__main__":
     session = log("DEBUG")

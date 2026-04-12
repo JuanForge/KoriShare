@@ -17,7 +17,7 @@ class cache:
             for key, value in list(self.cache.items()):
                 if value["TTL"]  <= now:
                     del self.cache[key]
-            self.Log.write(f"Time for clear the cache : {time.monotonic() - start_time}s", "DEBUG")
+            self.Log.write(f"Time for clear the cache : {time.monotonic() - start_time:.4f}s", "DEBUG")
             await asyncio.sleep(self.timesleep)
     
     def get(self, value):
