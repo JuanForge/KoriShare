@@ -8,8 +8,8 @@ import traceback
 
 from src import tcp
 from src import log
-from src import cache
 from src import protocol
+from src import cache_core
 
 bootstrap:str = "wqfkvi5npuu2vxq7ksacxf2rts7cbohzgossliuoirl6qd7ku72jnead.onion:10413"
 
@@ -53,28 +53,27 @@ async def handle_client(conn: tcp._conn, Log: log.log, proxy: str|None):
         
         client = protocol.protocol(conn)
         
-        while True:
-            data = await client.recv()
-            
-            Log.write(f"{conn.addr} - recv : {data}", "DEBUG")
-            
-            if data["type"] == "signal-node":
-                conn.close()
-                Log.write(f"New node discovered : {data["public"]}", "DEBUG")
-                ip, port = parse_addr(data["public"])
-                valid = await testnode(ip, port, Log, proxy)
-            
-            elif data["type"] == "get":
-                await client.send({"status": True})
-            else:
-                Log.write(f"type unknown : {data}", "DEBUG")
-                break
+        data = await client.recv()
+        
+        Log.write(f"{conn.addr} - recv : {data}", "DEBUG")
+        
+        if data["type"] == "signal-node":
+            conn.close()
+            Log.write(f"New node discovered : {data["public"]}", "DEBUG")
+            ip, port = parse_addr(data["public"])
+            valid = await testnode(ip, port, Log, proxy)
+        
+        elif data["type"] == "get":
+            await client.send({"status": True})
+        else:
+            Log.write(f"type unknown : {data}", "DEBUG")
     except protocol.errors.BlockSizeNone:
         pass
     except Exception as e:
         Log.write(traceback.format_exc(), "ERROR")
     finally:
         Log.write(f"Client disconnected: {conn.addr}", "INFO")
+        conn.close()
 
 async def node(ip: str, port: int, Log: log.log, proxy: str|None) -> None:
     s = tcp.listen((ip, port))
