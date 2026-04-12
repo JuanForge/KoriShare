@@ -23,18 +23,21 @@ def parse_addr(addr: str) -> tuple[str, int]:
         raise ValueError(f"Format invalide: {addr}")
 
 async def testnode(ip, port, Log: log.log, proxy: str|None) -> bool:
+    Log.write(f"Test node : {ip}:{port}", "DEBUG")
     try:
         if proxy:
-            sock = tcp.connect(parse_addr(bootstrap), proxy=parse_addr(proxy))
+            sock = tcp.connect((ip, port), proxy=parse_addr(proxy))
         else:
-            sock = tcp.connect(parse_addr(bootstrap))
+            sock = tcp.connect((ip, port))
         sock = await sock.handshake()
         
         client = protocol.protocol(sock)
         await client.send({"type": "get"})
         if (await client.recv())["status"] == True:
+            sock.close()
             return True
         else:
+            sock.close()
             return False
     except Exception as e:
         Log.write(traceback.format_exc(), "ERROR")
@@ -53,18 +56,21 @@ async def handle_client(conn: tcp._conn, Log: log.log, proxy: str|None):
         while True:
             data = await client.recv()
             
+            Log.write(f"{conn.addr} - recv : {data}", "DEBUG")
+            
             if data["type"] == "signal-node":
                 conn.close()
                 Log.write(f"New node discovered : {data["public"]}", "DEBUG")
-                print(data["public"])
                 ip, port = parse_addr(data["public"])
                 valid = await testnode(ip, port, Log, proxy)
             
             elif data["type"] == "get":
                 await client.send({"status": True})
             else:
+                Log.write(f"type unknown : {data}", "DEBUG")
                 break
-        
+    except protocol.errors.BlockSizeNone:
+        pass
     except Exception as e:
         Log.write(traceback.format_exc(), "ERROR")
     finally:
@@ -96,6 +102,7 @@ async def app(ip: str, port: int, Log, proxy: str|None, public: str, bootstrap: 
     t1 = None
     
     t0 = asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy))
+    await asyncio.sleep(1)
     if not no_bootstrap:
         t1 = asyncio.create_task(discovery(public=public, bootstrap=bootstrap, proxy=proxy, no_bootstrap=no_bootstrap))
     
@@ -127,8 +134,13 @@ def main() -> None:
                 Log.write(f"Unknown : {i}", "CRITICAL")
             sys.exit(67)
         
-        Log.write("args : " + "".join(f"--{k} {v}, " for k, v in vars(args).items() if v is not None), "DEBUG")
         Log.level(args.log_level)
+        Log.write("args : " + "".join(f"--{k} {v}, " for k, v in vars(args).items() if v is not None), "DEBUG")
+        
+        if args.reload: Log.write("--reload is for development only. Do not use in production.", "WARNING")
+        if not args.public:
+            Log.write("--public is required to make the node accessible from the network.", "CRITICAL")
+            sys.exit(136)
         
         if not args.test:
             asyncio.run(app(ip=args.bind,

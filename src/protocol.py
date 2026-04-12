@@ -11,6 +11,7 @@ from src.tcp import _conn
 
 
 class errors:
+    class BlockSizeNone(Exception): pass
     class BlockSizeTooLarge(Exception): pass
     class BlockSizeTooLargeOnStream(Exception): pass
 
@@ -74,7 +75,7 @@ class protocol:
         while True:
             data: bytes = await self.sock.recv(size - len(buffer))
             if not data:
-                raise RuntimeError("PKG socket : ERROR : data size == 0")
+                raise errors.BlockSizeNone("data size None")
             buffer += data
             if len(buffer) == size:
                 break
