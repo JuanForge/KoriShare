@@ -1,9 +1,12 @@
 import os
+import re
 import sys
 import time
-import lmdb
+import mmap
+import psutil
 import asyncio
 import argparse
+import ipaddress
 import traceback
 
 from src import tcp
@@ -12,6 +15,11 @@ from src import protocol
 from src import cache_core
 
 bootstrap:str = "wqfkvi5npuu2vxq7ksacxf2rts7cbohzgossliuoirl6qd7ku72jnead.onion:10413"
+
+class BootstrapNodeUnreachable(Exception):
+    pass
+
+ONION_V3 = re.compile(r"^[a-z2-7]{56}\.onion$")
 
 class nodes_local:
     def __init__(self, Log: log.log) -> None:
@@ -68,23 +76,24 @@ def parse_addr_allow_None(addr: str|None) -> tuple[str, int]|None:
         return None
 
 async def testnode(ip, port, Log: log.log, proxy: tuple[str, int]|None) -> bool:
+    sock = None
     Log.write(f"Test node : {ip}:{port}", "DEBUG")
-    try:
-        sock = tcp.connect((ip, port), proxy=proxy)
-        
-        sock = await sock.handshake()
+    try:        
+        sock = await tcp.connect((ip, port), proxy=proxy).handshake()
         
         client = protocol.protocol(sock)
         await client.send({"type": "get"})
         if (await client.recv())["status"] == True:
-            sock.close()
+            Log.write(f"New node discovered is valid: {ip}:{port}", "DEBUG")
             return True
         else:
-            sock.close()
             return False
     except Exception as e:
         Log.write(traceback.format_exc(), "ERROR")
         return False
+    finally:
+        if sock:
+            sock.close()
 
 async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, proxy: tuple[str, int]|None, cache: nodes_local):
     try:
@@ -100,14 +109,16 @@ async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, 
         if data["type"] == "signal-node":
             conn.close()
             if not data["public"] in [f"{listen[0]}:{listen[1]}"]:
-                Log.write(f"New node discovered : {data["public"]}", "DEBUG")
-                ip, port = data["public"]
-                
-                valid = await testnode(ip, port, Log, proxy)
-                if valid == True:
-                    Log.write(f"New node discovered is valid: {data["public"]}", "DEBUG")
-                    cache.add(ip, port)
-                    await signalNewNode(node=(ip, port), cache=cache, proxy=proxy)
+                if bool(ONION_V3.match(data["public"][0])):
+                    Log.write(f"New node discovered : {data["public"]}", "DEBUG")
+                    ip, port = data["public"]
+                    
+                    valid = await testnode(ip, port, Log, proxy)
+                    if valid == True:
+                        cache.add(ip, port)
+                        await signalNewNode(node=(ip, port), cache=cache, proxy=proxy)
+                else:
+                    Log.write("Invalid node address, Tor required", "DEBUG")
         
         elif data["type"] == "get":
             await client.send({"status": True})
@@ -130,10 +141,16 @@ async def node(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None) ->
         asyncio.create_task(handle_client(listen=(ip, port), conn=client, Log=Log, proxy=proxy, cache=nodes))
 
 
-async def discovery(public: tuple[str, int], bootstrap: tuple[str, int], proxy: tuple[str, int]|None, no_bootstrap: bool) -> None:
+async def discovery(public: tuple[str, int], bootstrap: tuple[str, int], proxy: tuple[str, int]|None, Log: log.log) -> None:
+    print(f"bootstrap : {bootstrap}, proxy : {proxy}")
     sock = tcp.connect(bootstrap, proxy=proxy)
     
-    sock = await sock.handshake()
+    try:
+        sock = await sock.handshake()
+    except Exception as e:
+        Log.write(traceback.format_exc(), "CRITICAL")
+        Log.write("Bootstrap node unreachable", "CRITICAL")
+        sys.exit(146)
     
     client = protocol.protocol(sock)
     
@@ -142,21 +159,31 @@ async def discovery(public: tuple[str, int], bootstrap: tuple[str, int], proxy: 
 
 
 async def app(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None, public: tuple[str, int], bootstrap: tuple[str, int], no_bootstrap: bool) -> None:
-    t0 = asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy))
-    tasks = [t0]
+    tasks = [asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy)), asyncio.create_task(memory(Log=Log.title("MEMORY")))]
     
     await asyncio.sleep(1)
     if not no_bootstrap:
-        t1 = asyncio.create_task(discovery(public=public, bootstrap=bootstrap, proxy=proxy, no_bootstrap=no_bootstrap))
+        t1 = asyncio.create_task(discovery(public=public, bootstrap=bootstrap, proxy=proxy, Log=Log))
         tasks.append(t1)
     
     try:
         await asyncio.gather(*tasks)
+    except SystemExit:
+        pass
     except asyncio.CancelledError:
         raise
     except Exception:
         Log.write(traceback.format_exc(), "CRITICAL")
     Log.write("ERROR NOT HANDLED", "CRITICAL")
+
+async def memory(Log: log.log) -> None:
+    while True:
+        process = psutil.Process(os.getpid())
+        mem = process.memory_info()
+        
+        Log.write(f"RSS : {mem.rss / 1024**2:.2f} MB", "DEBUG")
+        Log.write(f"VMS : {mem.vms / 1024**2:.2f} MB", "DEBUG")
+        await asyncio.sleep(60)
 
 def main() -> None:
     threads = []
@@ -206,7 +233,7 @@ def main() -> None:
                             Log=Log,
                             proxy=parse_addr_allow_None(args.proxy),
                             public=parse_addr(args.public),
-                            bootstrap=args.bootstrap,
+                            bootstrap=parse_addr(args.bootstrap),
                             no_bootstrap=args.no_bootstrap))
             # try:
             #     thread = threading.Thread(target=node, args=(args.host, args.port, Log.title("node")), daemon=True)
