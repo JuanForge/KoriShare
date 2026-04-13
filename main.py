@@ -35,9 +35,9 @@ class nodes_local:
                 self._index.remove(i)
         return nodes
 
-async def _signal(to, node: tuple[str, int], proxy: str|None):
+async def _signal(to, node: tuple[str, int], proxy: tuple[str, int]|None):
     try:
-        sock = tcp.connect((str(to[0]), int(to[1])), proxy=parse_addr(proxy))
+        sock = tcp.connect((str(to[0]), int(to[1])), proxy=proxy)
         
         sock = await sock.handshake()
         
@@ -46,12 +46,18 @@ async def _signal(to, node: tuple[str, int], proxy: str|None):
     except Exception as e:
         print(traceback.format_exc())
 
-async def signalNewNode(node: tuple[str, int], cache: nodes_local, proxy: str|None):
+async def signalNewNode(node: tuple[str, int], cache: nodes_local, proxy: tuple[str, int]|None):
     for i in cache.getall():
         asyncio.create_task(_signal(to=i, node=node, proxy=proxy))
 
 
-def parse_addr(addr: str|None) -> tuple[str, int]|None:
+def parse_addr(addr: str) -> tuple[str, int]:
+    try:
+        ip, port = addr.rsplit(":", 1)
+        return ip, int(port)
+    except ValueError:
+        raise ValueError(f"Format invalide: {addr}")
+def parse_addr_allow_None(addr: str|None) -> tuple[str, int]|None:
     if addr:
         try:
             ip, port = addr.rsplit(":", 1)
@@ -61,13 +67,11 @@ def parse_addr(addr: str|None) -> tuple[str, int]|None:
     else:
         return None
 
-async def testnode(ip, port, Log: log.log, proxy: str|None) -> bool:
+async def testnode(ip, port, Log: log.log, proxy: tuple[str, int]|None) -> bool:
     Log.write(f"Test node : {ip}:{port}", "DEBUG")
     try:
-        if proxy:
-            sock = tcp.connect((ip, port), proxy=parse_addr(proxy))
-        else:
-            sock = tcp.connect((ip, port))
+        sock = tcp.connect((ip, port), proxy=proxy)
+        
         sock = await sock.handshake()
         
         client = protocol.protocol(sock)
@@ -82,10 +86,10 @@ async def testnode(ip, port, Log: log.log, proxy: str|None) -> bool:
         Log.write(traceback.format_exc(), "ERROR")
         return False
 
-async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, proxy: str|None, cache: nodes_local):
+async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, proxy: tuple[str, int]|None, cache: nodes_local):
     try:
         Log.write(f"Client connected: {conn.addr}", "INFO")
-        conn.settimeout(4)
+        conn.settimeout(5)
         
         client = protocol.protocol(conn)
         
@@ -97,7 +101,7 @@ async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, 
             conn.close()
             if not data["public"] in [f"{listen[0]}:{listen[1]}"]:
                 Log.write(f"New node discovered : {data["public"]}", "DEBUG")
-                ip, port = parse_addr(data["public"])
+                ip, port = data["public"]
                 
                 valid = await testnode(ip, port, Log, proxy)
                 if valid == True:
@@ -117,7 +121,7 @@ async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, 
         Log.write(f"Client disconnected: {conn.addr}", "INFO")
         conn.close()
 
-async def node(ip: str, port: int, Log: log.log, proxy: str|None) -> None:
+async def node(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None) -> None:
     s = tcp.listen((ip, port))
     nodes = nodes_local(Log=Log.title("cache"))
     print(f"\033[42mThe node is listening: {ip}:{port}\033[0m")
@@ -126,11 +130,8 @@ async def node(ip: str, port: int, Log: log.log, proxy: str|None) -> None:
         asyncio.create_task(handle_client(listen=(ip, port), conn=client, Log=Log, proxy=proxy, cache=nodes))
 
 
-async def discovery(public: str, bootstrap: str, proxy: str|None, no_bootstrap: bool) -> None:
-    if proxy:
-        sock = tcp.connect(parse_addr(bootstrap), proxy=parse_addr(proxy))
-    else:
-        sock = tcp.connect(parse_addr(bootstrap))
+async def discovery(public: tuple[str, int], bootstrap: tuple[str, int], proxy: tuple[str, int]|None, no_bootstrap: bool) -> None:
+    sock = tcp.connect(bootstrap, proxy=proxy)
     
     sock = await sock.handshake()
     
@@ -140,7 +141,7 @@ async def discovery(public: str, bootstrap: str, proxy: str|None, no_bootstrap: 
     sock.close()
 
 
-async def app(ip: str, port: int, Log: log.log, proxy: str|None, public: str, bootstrap: str, no_bootstrap: bool) -> None:
+async def app(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None, public: tuple[str, int], bootstrap: tuple[str, int], no_bootstrap: bool) -> None:
     t0 = asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy))
     tasks = [t0]
     
@@ -151,7 +152,9 @@ async def app(ip: str, port: int, Log: log.log, proxy: str|None, public: str, bo
     
     try:
         await asyncio.gather(*tasks)
-    except:
+    except asyncio.CancelledError:
+        raise
+    except Exception:
         Log.write(traceback.format_exc(), "CRITICAL")
     Log.write("ERROR NOT HANDLED", "CRITICAL")
 
@@ -201,8 +204,8 @@ def main() -> None:
             asyncio.run(app(ip=args.bind,
                             port=args.port,
                             Log=Log,
-                            proxy=args.proxy,
-                            public=args.public,
+                            proxy=parse_addr_allow_None(args.proxy),
+                            public=parse_addr(args.public),
                             bootstrap=args.bootstrap,
                             no_bootstrap=args.no_bootstrap))
             # try:

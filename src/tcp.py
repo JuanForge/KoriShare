@@ -52,7 +52,7 @@ class listen:
         return _conn(conn=conn, addr=addr)
 
 class connect:
-    def __init__(self, address: tuple, proxy: tuple|None = None) -> None:
+    def __init__(self, address: tuple, proxy: tuple[str, int]|None = None) -> None:
         """
         proxy only SOCKS5 type proxy
         """

@@ -110,8 +110,8 @@ class protocol:
             print(f"Reçu: {data}, total: {total}")
         return total
     
-    async def apiSignalNode(self, ip: str, port: int):
-        await self._send({"type": "signal-node", "public": f"{ip}:{port}"})
+    async def apiSignalNode(self, ip: str, port: int) -> None:
+        await self._send({"type": "signal-node", "public": (ip, port)})
     
     '''
     #@_wrapper
