@@ -42,6 +42,13 @@ class nodes_local:
             else:
                 self._index.remove(i)
         return nodes
+    
+    def get(self, ip, port) -> bool:
+        if self.cache.get(f"_internal_node_{ip}:{port}"):
+            return True
+        else:
+            return False
+
 
 async def _signal(to, node: tuple[str, int], proxy: tuple[str, int]|None):
     try:
@@ -54,8 +61,9 @@ async def _signal(to, node: tuple[str, int], proxy: tuple[str, int]|None):
     except Exception as e:
         print(traceback.format_exc())
 
-async def signalNewNode(node: tuple[str, int], cache: nodes_local, proxy: tuple[str, int]|None):
+async def signalNewNode(node: tuple[str, int], cache: nodes_local, proxy: tuple[str, int]|None, Log: log.log):
     for i in cache.getall():
+        Log.write(f"signal new node : {node} to {i}", "DEBUG")
         asyncio.create_task(_signal(to=i, node=node, proxy=proxy))
 
 
@@ -95,9 +103,10 @@ async def testnode(ip, port, Log: log.log, proxy: tuple[str, int]|None) -> bool:
         if sock:
             sock.close()
 
-async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, proxy: tuple[str, int]|None, cache: nodes_local):
+async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log:
+                        log.log, proxy: tuple[str, int]|None, cache: nodes_local, public: tuple[str, int]):
     try:
-        Log.write(f"Client connected: {conn.addr}", "INFO")
+        Log.write(f"Client connected: {conn.addr[0]}:{conn.addr[1]}", "INFO")
         conn.settimeout(5)
         
         client = protocol.protocol(conn)
@@ -108,17 +117,18 @@ async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, 
         
         if data["type"] == "signal-node":
             conn.close()
-            if not data["public"] in [f"{listen[0]}:{listen[1]}"]:
-                if bool(ONION_V3.match(data["public"][0])):
-                    Log.write(f"New node discovered : {data["public"]}", "DEBUG")
-                    ip, port = data["public"]
-                    
-                    valid = await testnode(ip, port, Log, proxy)
-                    if valid == True:
-                        cache.add(ip, port)
-                        await signalNewNode(node=(ip, port), cache=cache, proxy=proxy)
-                else:
-                    Log.write("Invalid node address, Tor required", "DEBUG")
+            if cache.get(str(data["public"][0]), int(data["public"][1])) == False:
+                if not tuple(data["public"]) in (public,):
+                    if bool(ONION_V3.match(data["public"][0])):
+                        Log.write(f"New node discovered : {data["public"]}", "DEBUG")
+                        ip, port = data["public"]
+                        
+                        valid = await testnode(ip, port, Log, proxy)
+                        if valid == True:
+                            cache.add(ip, port)
+                            await signalNewNode(node=(ip, port), cache=cache, proxy=proxy, Log=Log)
+                    else:
+                        Log.write("Invalid node address, Tor required", "DEBUG")
         
         elif data["type"] == "get":
             await client.send({"status": True})
@@ -129,37 +139,44 @@ async def handle_client(listen: tuple[str, int], conn: tcp._conn, Log: log.log, 
     except Exception as e:
         Log.write(traceback.format_exc(), "ERROR")
     finally:
-        Log.write(f"Client disconnected: {conn.addr}", "INFO")
+        Log.write(f"Client disconnected: {conn.addr[0]}:{conn.addr[1]}", "INFO")
         conn.close()
 
-async def node(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None) -> None:
+async def node(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None, public: tuple[str, int]) -> None:
     s = tcp.listen((ip, port))
     nodes = nodes_local(Log=Log.title("cache"))
     print(f"\033[42mThe node is listening: {ip}:{port}\033[0m")
     while True:
         client = await s.accept()
-        asyncio.create_task(handle_client(listen=(ip, port), conn=client, Log=Log, proxy=proxy, cache=nodes))
+        asyncio.create_task(handle_client(listen=(ip, port), conn=client, Log=Log, proxy=proxy, cache=nodes, public=public))
 
 
 async def discovery(public: tuple[str, int], bootstrap: tuple[str, int], proxy: tuple[str, int]|None, Log: log.log) -> None:
-    print(f"bootstrap : {bootstrap}, proxy : {proxy}")
-    sock = tcp.connect(bootstrap, proxy=proxy)
-    
-    try:
-        sock = await sock.handshake()
-    except Exception as e:
-        Log.write(traceback.format_exc(), "CRITICAL")
-        Log.write("Bootstrap node unreachable", "CRITICAL")
-        sys.exit(146)
-    
-    client = protocol.protocol(sock)
-    
-    await client.send({"type": "signal-node", "public": public})
-    sock.close()
+    while True:
+        try:
+            sock = tcp.connect(bootstrap, proxy=proxy)
+            
+            try:
+                sock = await sock.handshake()
+            except Exception as e:
+                Log.write(traceback.format_exc(), "CRITICAL")
+                Log.write("Bootstrap node unreachable", "CRITICAL")
+                sys.exit(146)
+            
+            client = protocol.protocol(sock)
+            
+            await client.send({"type": "signal-node", "public": public})
+            sock.close()
+        except Exception as e:
+            Log.write(traceback.format_exc(), "CRITICAL")
+            Log.write("Bootstrap node unreachable", "CRITICAL")
+            sys.exit(166)
+        Log.write("node reported", "INFO")
+        await asyncio.sleep(10)
 
 
 async def app(ip: str, port: int, Log: log.log, proxy: tuple[str, int]|None, public: tuple[str, int], bootstrap: tuple[str, int], no_bootstrap: bool) -> None:
-    tasks = [asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy)), asyncio.create_task(memory(Log=Log.title("MEMORY")))]
+    tasks = [asyncio.create_task(node(ip=ip, port=port, Log=Log, proxy=proxy, public=public)), asyncio.create_task(memory(Log=Log.title("MEMORY")))]
     
     await asyncio.sleep(1)
     if not no_bootstrap:
